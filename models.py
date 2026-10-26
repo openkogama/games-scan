@@ -11,7 +11,7 @@ import zlib
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
-from datahash import AVATARS, INDEX, SUPPLEMENT, Reader, batches_of, get
+from datahash import AVATARS, INDEX, SUPPLEMENT, Reader, batches_of, community, get
 from scan import BUCKET, client
 
 CUBE_MODEL = 1
@@ -40,7 +40,7 @@ def build_prefix(build, prefix=PREFIX):
 
 
 def unique_games():
-    games = [g for g in json.loads(get(INDEX))["games"] if g.get("urls") and g.get("sha256")]
+    games = [g for g in json.loads(get(INDEX))["games"] + community() if g.get("urls") and g.get("sha256")]
     return sorted({g["sha256"]: g for g in games}.values(), key=lambda g: g["sha256"])
 
 

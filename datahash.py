@@ -4,11 +4,13 @@ import hashlib
 import json
 import os
 import struct
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 INDEX = "https://cdn.openkogama.org/games.json"
+COMMUNITY = "https://cdn.openkogama.org/community.json"
 SUPPLEMENT = 0x4B474D53
 AVATARS = {0, 133}
 
@@ -22,6 +24,17 @@ def get(url):
         except Exception as e:
             err = e
     raise RuntimeError(err)
+
+
+def community():
+    req = urllib.request.Request(COMMUNITY, headers={"User-Agent": "games-scan"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return json.loads(r.read())["games"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return []
+        raise
 
 
 class Reader:

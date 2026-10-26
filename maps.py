@@ -12,7 +12,7 @@ from scan import client
 PREFIX = "maps/v1/"
 FORMAT = 1
 DETAILS = ["description", "created", "published", "versions"]
-VERSION = ["sha256", "format", "size", "savedAt", "exporter", "urls"]
+VERSION = ["sha256", "format", "size", "savedAt", "exporter", "urls", "archivedAt"]
 PER_FILE = 1024
 HASH_PREFIX = 2
 FIELDS = ["id", "site", "name", "author", "authorId", "plays", "likes", "published", "format", "size", "versions", "image"]
@@ -116,7 +116,7 @@ def index(build, source):
             text(pick(group, "description")),
             pick(group, "createdDate") or "",
             pick(group, "publishedDate") or "",
-            [[g["sha256"], g.get("format") or "", g.get("size") or 0, g.get("savedAt") or "", g.get("exporter") or "", g.get("urls") or []] for g in group],
+            [[g["sha256"], g.get("format") or "", g.get("size") or 0, g.get("savedAt") or "", g.get("exporter") or "", g.get("urls") or [], g.get("archivedAt") or ""] for g in group],
         ])
 
     os.makedirs("out/maps/details", exist_ok=True)

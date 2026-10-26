@@ -1,0 +1,39 @@
+name: submissions
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: submissions
+  cancel-in-progress: false
+
+env:
+  R2_ACCOUNT_ID: f1b5019a1d5ee73f9494a30464733335
+
+jobs:
+  archive:
+    environment: maps
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install boto3
+      - env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MAPS_SECRET: ${{ secrets.MAPS_SECRET }}
+          SKIP_AUTHORS: ${{ secrets.SKIP_AUTHORS }}
+        run: python submissions.py
+      - if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable submissions.yml --repo "$GITHUB_REPOSITORY"
