@@ -2,6 +2,7 @@ import argparse
 import gzip
 import json
 import os
+import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
@@ -12,6 +13,7 @@ from scan import client
 SITE_META = "https://openkogama.org/models/meta.json"
 FIELDS = ["name", "type", "desc", "flags", "rating", "tags"]
 JSON = "application/json; charset=utf-8"
+HIDDEN = re.compile(r"swastika|\bnazi|hitler", re.I)
 
 
 def dump(path, value):
@@ -67,6 +69,9 @@ def main():
     if site.get("build") == build:
         rows.update((int(row), entry) for row, entry in site["rows"].items())
         print(f"{len(site['rows'])} rows from the site meta.json", flush=True)
+    for entry in rows.values():
+        if HIDDEN.search(f"{entry[0]} {entry[2]}"):
+            entry[4] = "hidden"
 
     for kind in TYPES:
         ids = sorted(row for row, entry in rows.items() if entry[1] == kind)
