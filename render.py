@@ -29,6 +29,7 @@ OCCLUSION = 0.5
 NEAR = 0.05
 MAX_TRIANGLES = 200_000
 AVATAR_MAGIC = b"OKA1"
+ITEM_MAGIC = b"OKI1"
 AVATAR_TURN = 180.0
 MODEL_TURN = 180.0 - TURN
 
@@ -114,7 +115,43 @@ def quaternion_matrix(x, y, z, w):
     ])
 
 
+def item_parts(data):
+    from findtypes import TypedReader
+    reader = TypedReader(data[4:])
+    prototypes = {}
+    for _ in range(reader.i32()):
+        pid, scale, _ = reader.i32(), reader.f32(), reader.i32()
+        prototypes[pid] = (scale, reader.take(reader.i32()))
+    objects = {}
+    for _ in range(reader.i32()):
+        wid, parent, _, kind = reader.i32(), reader.i32(), reader.i32(), reader.i32()
+        values = struct.unpack(">10f", reader.take(40))
+        data_pairs = reader.typed_table()
+        proto = next((value for key, _, value in data_pairs if key == "protoTypeID"), None)
+        objects[wid] = (parent, kind, values, proto)
+
+    def world(wid, depth=0):
+        if wid not in objects or depth > len(objects):
+            return np.eye(3), np.zeros(3)
+        parent, _, values, _ = objects[wid]
+        local = quaternion_matrix(*values[3:7]) @ np.diag(values[7:10])
+        if parent == -1:
+            return local, np.zeros(3)
+        matrix, offset = world(parent, depth + 1)
+        return matrix @ local, matrix @ np.array(values[:3]) + offset
+
+    parts = []
+    for wid, (_, kind, _, proto) in objects.items():
+        if kind == 1 and proto in prototypes:
+            scale, cube_data = prototypes[proto]
+            matrix, offset = world(wid)
+            parts.append((cubes_of(cube_data), scale, matrix, offset))
+    return parts, MODEL_TURN
+
+
 def parts_of(data):
+    if data[:4] == ITEM_MAGIC:
+        return item_parts(data)
     if data[:4] != AVATAR_MAGIC:
         scale, cube_data = split_blob(data)
         return [(cubes_of(cube_data), scale, np.eye(3), np.zeros(3))], MODEL_TURN
