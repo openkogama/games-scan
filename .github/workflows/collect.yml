@@ -1,25 +1,36 @@
 name: collect
 
 on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/collect.yml]
   workflow_dispatch:
     inputs:
       since:
         description: batches created at or after this time
-        default: "2026-11-30T21:17:00Z"
+        default: "2026-11-30T20:00:00Z"
+      retry:
+        description: rounds of sending the models still without a description again
+        default: "2"
+
+env:
+  ATLAS: https://cdn.openkogama.org/eu/kogama_assets/v96/kogama_assets_u5/AssetBundles/Atlas/atlasmid.unity3d
 
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install anthropic numpy Pillow UnityPy
+      - run: curl -sSfL -o atlasmid.unity3d "$ATLAS"
+      - run: python materials.py --atlas atlasmid.unity3d
       - env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python collect.py --since "${{ inputs.since }}"
+        run: python collect.py --since "${{ inputs.since || '2026-11-30T20:00:00Z' }}" --retry "${{ inputs.retry || '2' }}"
       - uses: actions/upload-artifact@v4
         with:
           name: descriptions

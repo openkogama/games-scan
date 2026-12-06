@@ -61,8 +61,21 @@ def get(url):
     raise RuntimeError(error)
 
 
-def catalog(shard, shards, limit):
+def cards(build, wanted):
     from models import CARD, CARDS_PER_FILE
+    wanted = set(wanted)
+    rows = {}
+    for part in sorted({(row - 1) // CARDS_PER_FILE for row in wanted}):
+        data = get(f"{CDN}builds/{build}/cards/{part:03x}.bin")
+        for at in range(0, len(data) - CARD.size + 1, CARD.size):
+            row = part * CARDS_PER_FILE + at // CARD.size + 1
+            if row in wanted:
+                sha, maps, cubes, scale, image, number, offset, length, titled = CARD.unpack_from(data, at)
+                rows[row] = {"sha256": sha.hex(), "pack": number, "offset": offset, "length": length}
+    return rows
+
+
+def catalog(shard, shards, limit):
     latest = json.loads(get(CDN + "latest.json"))
     first, last = latest["images"] + 1, latest["models"]
     total = last - first + 1
@@ -70,15 +83,7 @@ def catalog(shard, shards, limit):
     end = first + total * (shard + 1) // shards
     if limit:
         end = min(end, start + limit)
-    rows = {}
-    for part in range((start - 1) // CARDS_PER_FILE, (end - 2) // CARDS_PER_FILE + 1):
-        data = get(f"{CDN}builds/{latest['build']}/cards/{part:03x}.bin")
-        for at in range(0, len(data) - CARD.size + 1, CARD.size):
-            row = part * CARDS_PER_FILE + at // CARD.size + 1
-            if start <= row < end:
-                sha, maps, cubes, scale, image, number, offset, length, titled = CARD.unpack_from(data, at)
-                rows[row] = {"sha256": sha.hex(), "pack": number, "offset": offset, "length": length}
-    return latest["build"], start, end, rows
+    return latest["build"], start, end, cards(latest["build"], range(start, end))
 
 
 def render(build, rows):
@@ -109,16 +114,18 @@ def parse(text, ids):
     entries = {}
     for line in text.splitlines():
         parts = [p.strip() for p in line.strip().split("|")]
-        if len(parts) != 7 or not parts[0].isdigit() or int(parts[0]) not in ids or not parts[1]:
+        if len(parts) < 4 or not parts[0].isdigit() or int(parts[0]) not in ids or not parts[1]:
             continue
-        row, name, kind, desc, flags, rating, tags = parts
-        entries[int(row)] = [name, kind if kind in TYPES else "object", desc, "broken" if flags == "broken" else "",
-                             rating if rating in ("mature", "hidden") else "",
-                             ",".join(t for t in (x.strip() for x in tags.split(",")) if t in TAGS)]
+        row, name, kind, desc = parts[:4]
+        rest = [x.strip() for part in parts[4:] for x in part.split(",")]
+        rating = next((x for x in rest if x in ("hidden", "mature")), "")
+        tags = list(dict.fromkeys(x for x in rest if x in TAGS))[:2]
+        entries[int(row)] = [name, kind if kind in TYPES else "object", desc, "broken" if "broken" in rest else "",
+                             rating, ",".join(tags)]
     return entries
 
 
-def submit(start, end, rows):
+def submit(rows, per_request=PER_REQUEST):
     import anthropic
     images = {}
     for row, entry in rows.items():
@@ -127,24 +134,27 @@ def submit(start, end, rows):
             with open(path, "rb") as f:
                 images[row] = base64.standard_b64encode(f.read()).decode()
     ordered = sorted(images)
-    print(f"rows {start}-{end - 1}: {len(rows)} models, {len(images)} rendered", flush=True)
+    if ordered:
+        print(f"rows {ordered[0]}-{ordered[-1]}: {len(rows)} models, {len(images)} rendered", flush=True)
     client = anthropic.Anthropic()
-    pending, size = [], 0
+    pending, size, batches = [], 0, []
 
     def send():
         nonlocal pending, size
         if pending:
             batch = client.messages.batches.create(requests=pending)
+            batches.append(batch.id)
             print(f"batch {batch.id} {len(pending)} requests", flush=True)
         pending, size = [], 0
 
-    for at in range(0, len(ordered), PER_REQUEST):
-        ids = ordered[at:at + PER_REQUEST]
+    for at in range(0, len(ordered), per_request):
+        ids = ordered[at:at + per_request]
         size += sum(len(images[row]) for row in ids) + 8000
         pending.append({"custom_id": f"m{ids[0]}-{ids[-1]}", "params": request(ids, images)})
         if size > BATCH_BYTES:
             send()
     send()
+    return batches
 
 
 def main():
@@ -155,7 +165,7 @@ def main():
     args = p.parse_args()
     build, start, end, rows = catalog(args.shard, args.shards, args.limit)
     render(build, rows)
-    submit(start, end, rows)
+    submit(rows)
 
 
 if __name__ == "__main__":
